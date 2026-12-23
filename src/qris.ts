@@ -1,5 +1,3 @@
-import { fail } from "./errors";
-
 type Field = readonly [tag: string, value: string];
 
 /**
@@ -41,13 +39,9 @@ export class QrisCode {
   }
 }
 
-/** Builds the dynamic QRIS or fails with the payment-unavailable code. */
-export const dynamicQris = (staticQris: string | undefined, amount: number): string => {
-  const parsed = staticQris ? QrisCode.parse(staticQris) : null;
-  if (!parsed)
-    fail(503, "payment_unavailable", "QRIS GoBiz belum dikonfigurasi di server ini.");
-  return parsed.withAmount(amount);
-};
+/** Injects an amount into a static QRIS; null when the QRIS is invalid. */
+export const qrisWithAmount = (qris: string, amount: number): string | null =>
+  QrisCode.parse(qris)?.withAmount(amount) ?? null;
 
 const readFields = (text: string): Field[] | null => {
   const fields: Field[] = [];

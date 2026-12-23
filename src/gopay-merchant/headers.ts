@@ -1,5 +1,5 @@
 /**
- * The browser header set the GoBiz portal sends; the API refuses requests that
+ * The browser header set the GoPay Merchant portal sends; the API refuses requests that
  * do not look like the portal. Captured from Chrome 159 on macOS.
  */
 export const authHeaders = (

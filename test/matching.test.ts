@@ -4,7 +4,6 @@ import {
   expiredAttempts,
   MATCH_SKEW_MS,
   matchAttempt,
-  matchLateAttempt,
   matchPayments,
   type PaymentAttempt,
   type SettledPayment,
@@ -61,10 +60,10 @@ describe("payment matching", () => {
       expiresAt: new Date("2026-01-01T11:15:00.000Z"),
     });
     expect(
-      matchLateAttempt([old], payment({ at: new Date("2026-01-02T11:00:00.001Z") }), NOW),
+      matchAttempt([old], payment({ at: new Date("2026-01-02T11:00:00.001Z") }), NOW),
     ).toBeNull();
     expect(
-      matchLateAttempt([old], payment({ at: new Date("2026-01-02T10:59:00.000Z") }), NOW),
+      matchAttempt([old], payment({ at: new Date("2026-01-02T10:59:00.000Z") }), NOW),
     ).not.toBeNull();
   });
 
@@ -79,6 +78,7 @@ describe("payment matching", () => {
       ["a-1:tx-1", "a-2:tx-2"],
     );
     expect(matchPayments(attempts, payments, NOW, new Set(["tx-1"]))).toHaveLength(1);
+    expect(matchPayments(attempts, payments, NOW, ["tx-1"])).toHaveLength(1);
     expect(matchPayments([attempt({ id: "a-1" })], payments, NOW)).toHaveLength(1);
   });
 });

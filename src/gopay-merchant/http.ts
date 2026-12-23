@@ -13,7 +13,7 @@ export const send = async (
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
-    fail(502, "payment_failed", "GoBiz tidak dapat dihubungi. Coba lagi.");
+    fail(502, "payment_failed", "GoPay Merchant tidak dapat dihubungi. Coba lagi.");
   }
 };
 

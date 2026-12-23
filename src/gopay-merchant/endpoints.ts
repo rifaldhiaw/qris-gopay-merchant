@@ -1,4 +1,4 @@
-/** Where the GoBiz merchant API and its login live. */
+/** Where the GoPay Merchant API and its login live. */
 export const BASE_URL = "https://api.gobiz.co.id";
 /** The portal's own analytics host; the first history source tried. */
 export const ANALYTICS_URL =

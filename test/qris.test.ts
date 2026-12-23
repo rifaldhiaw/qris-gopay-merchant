@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { QrisGobizError } from "../src/errors";
-import { dynamicQris, QrisCode } from "../src/qris";
+import { QrisCode, qrisWithAmount } from "../src/qris";
 
 const STATIC_QRIS =
   "00020101021126180016ID.CO.QRIS.WWW5204581253033605802ID5909KASIR POP6007JAKARTA61051011062070503***630438F3";
@@ -30,12 +29,8 @@ describe("QRIS codes", () => {
     expect(QrisCode.parse("hello world")).toBeNull();
   });
 
-  test("dynamicQris fails with payment_unavailable when the static code is missing", () => {
-    expect(() => dynamicQris(undefined, 100123)).toThrow(QrisGobizError);
-    try {
-      dynamicQris("x", 100123);
-    } catch (error) {
-      expect(error).toMatchObject({ status: 503, code: "payment_unavailable" });
-    }
+  test("qrisWithAmount builds a dynamic code and is null for invalid text", () => {
+    expect(qrisWithAmount(STATIC_QRIS, 100123)).toBe(DYNAMIC_100123);
+    expect(qrisWithAmount("hello world", 100123)).toBeNull();
   });
 });

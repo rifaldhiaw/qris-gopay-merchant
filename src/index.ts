@@ -1,23 +1,19 @@
-export { QrisGobizError, type QrisGobizErrorCode } from "./errors";
+export { QrisGopayMerchantError, type QrisGopayMerchantErrorCode } from "./errors";
 export {
-  createGobizClient,
-  type GobizClient,
-  type GobizClientOptions,
-} from "./gobiz/client";
+  createGopayMerchantClient,
+  type GopayMerchantClient,
+  type GopayMerchantClientOptions,
+} from "./gopay-merchant/client";
 export type {
-  GobizConfig,
-  GobizGateway,
-  GobizSettingView,
-  GobizTransaction,
-} from "./gobiz/types";
+  GopayMerchantGateway,
+  GopayMerchantSettingView,
+} from "./gopay-merchant/types";
 export {
   expiredAttempts,
   LATE_WINDOW_MS,
   lateAttempts,
   MATCH_SKEW_MS,
   matchAttempt,
-  matchLateAttempt,
-  matchOpenAttempt,
   matchPayments,
   openAttempts,
   PAYMENT_TTL_MS,
@@ -29,5 +25,5 @@ export {
   UNIQUE_WINDOW_MS,
   uniqueAmount,
 } from "./matching";
-export { dynamicQris, QrisCode } from "./qris";
-export { createMemoryStore, type GobizStore } from "./store";
+export { QrisCode, qrisWithAmount } from "./qris";
+export { createMemoryStore, type GopayMerchantStore } from "./store";

@@ -1,6 +1,7 @@
-import { fail, QrisGobizError } from "../errors";
-import { dynamicQris as buildDynamicQris, QrisCode } from "../qris";
-import type { GobizStore } from "../store";
+import { fail, QrisGopayMerchantError } from "../errors";
+import type { SettledPayment } from "../matching";
+import { QrisCode, qrisWithAmount } from "../qris";
+import type { GopayMerchantStore } from "../store";
 import {
   analyticsList,
   analyticsRequest,
@@ -23,59 +24,53 @@ import {
   writeRetry,
 } from "./storage";
 import type {
-  GobizConfig,
-  GobizGateway,
-  GobizSettingView,
-  GobizTransaction,
+  GopayMerchantConfig,
+  GopayMerchantGateway,
+  GopayMerchantSettingView,
 } from "./types";
 
-export type GobizClientOptions = {
-  store: GobizStore;
+export type GopayMerchantClientOptions = {
+  store: GopayMerchantStore;
   /** Replaces the global fetch; a fake drives history in tests. */
   fetch?: typeof fetch;
   /** Replaces curl on PATH. */
   curl?: string;
 };
 
-/** The GoBiz QRIS account, login and history reader for one merchant. */
-export type GobizClient = GobizGateway & {
-  config(): GobizConfig;
-  configured(): boolean;
-  setting(): GobizSettingView;
+/** The GoPay Merchant QRIS account, login and history reader for one merchant. */
+export type GopayMerchantClient = GopayMerchantGateway & {
+  setting(): GopayMerchantSettingView;
   saveConfig(
     input: { email: string; password?: string; qris: string },
     updatedBy?: string | null,
-  ): GobizSettingView;
-  saveAuth(input: { token: string; merchantId: string }): GobizSettingView;
+  ): GopayMerchantSettingView;
+  saveAuth(input: { token: string; merchantId: string }): GopayMerchantSettingView;
   testLogin(input: {
     email: string;
     password?: string;
-  }): Promise<{ ok: true; merchantId: string; merchantName: string | null }>;
+  }): Promise<{ merchantId: string; merchantName: string | null }>;
   /** The stored static QRIS with this amount injected; fails 503 when it is missing. */
   dynamicQris(amount: number): string;
 };
 
 /**
- * GoBiz client for QRIS payments: logs in with the merchant's email and
+ * GoPay Merchant client for QRIS payments: logs in with the merchant's email and
  * password, caches the token in the store, and reads the merchant's
- * transaction history for a watcher. Only the host's server talks to GoBiz.
+ * transaction history for a watcher. Only the host's server talks to GoPay Merchant.
  */
-export function createGobizClient(options: GobizClientOptions): GobizClient {
+export function createGopayMerchantClient(
+  options: GopayMerchantClientOptions,
+): GopayMerchantClient {
   const { store } = options;
   const fetchImpl = options.fetch ?? fetch;
   const curl = options.curl ?? "curl";
 
-  const config = (): GobizConfig => {
+  const config = (): GopayMerchantConfig => {
     const account = readAccount(store);
     return { email: account.email, password: account.password, qris: account.qris };
   };
 
-  const configured = (): boolean => {
-    const current = config();
-    return Boolean(current.email && current.password && current.qris);
-  };
-
-  const setting = (): GobizSettingView => {
+  const setting = (): GopayMerchantSettingView => {
     const account = readAccount(store);
     const retry = readRetry(store);
     const active = retry && retry.until > Date.now() ? retry : null;
@@ -89,16 +84,19 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
       updatedBy: account.updatedBy,
       retryAt: active ? new Date(active.until).toISOString() : null,
       retryMessage: active ? active.message : null,
-      authToken: auth?.token ?? null,
+      hasAuth: auth !== null,
       merchantId: auth?.merchantId ?? null,
     };
   };
 
   /**
    * Saves a token and merchant id copied from the browser session, so polling
-   * can skip the email/password login while GoBiz rate-limits it.
+   * can skip the email/password login while GoPay Merchant rate-limits it.
    */
-  const saveAuth = (input: { token: string; merchantId: string }): GobizSettingView => {
+  const saveAuth = (input: {
+    token: string;
+    merchantId: string;
+  }): GopayMerchantSettingView => {
     if (input.token.split(".").length < 3)
       fail(
         400,
@@ -113,15 +111,15 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
   /**
    * Saves the account and static QRIS; a blank password keeps the stored one.
    * Only a credential change drops the cached token and the login pause, so
-   * replacing just the QRIS never spends a GoBiz login.
+   * replacing just the QRIS never spends a GoPay Merchant login.
    */
   const saveConfig = (
     input: { email: string; password?: string; qris: string },
     updatedBy: string | null = null,
-  ): GobizSettingView => {
+  ): GopayMerchantSettingView => {
     const existing = config();
     const password = input.password?.trim() ? input.password.trim() : existing.password;
-    if (!password) fail(400, "validation_failed", "Password GoBiz wajib diisi.");
+    if (!password) fail(400, "validation_failed", "Password GoPay Merchant wajib diisi.");
     if (!QrisCode.parse(input.qris)) fail(400, "validation_failed", "QRIS tidak valid.");
     const credentialsChanged =
       Boolean(existing.email && existing.password) &&
@@ -148,7 +146,11 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
   const login = async (): Promise<CachedAuth> => {
     const { email, password } = config();
     if (!email || !password)
-      fail(503, "payment_unavailable", "Akun GoBiz belum dikonfigurasi di server ini.");
+      fail(
+        503,
+        "payment_unavailable",
+        "Akun GoPay Merchant belum dikonfigurasi di server ini.",
+      );
     const result = await loginWith(email, password);
     const auth = { token: result.token, merchantId: result.merchantId };
     writeAuth(store, auth);
@@ -161,7 +163,9 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
       if (cached) return Promise.resolve(cached);
       const retry = readRetry(store);
       if (retry && retry.until > Date.now())
-        return Promise.reject(new QrisGobizError(502, "payment_failed", retry.message));
+        return Promise.reject(
+          new QrisGopayMerchantError(502, "payment_failed", retry.message),
+        );
     }
     if (inFlight) return inFlight;
     const tracked = login()
@@ -171,9 +175,9 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
       })
       .catch((error: unknown) => {
         const message =
-          error instanceof QrisGobizError
+          error instanceof QrisGopayMerchantError
             ? error.message
-            : "Login GoBiz gagal. Coba lagi.";
+            : "Login GoPay Merchant gagal. Coba lagi.";
         writeRetry(store, message);
         throw error;
       })
@@ -188,12 +192,12 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
    * Checks credentials without saving them; a successful check with the stored
    * credentials warms the token cache so the next payment check skips the login.
    */
-  const testLogin: GobizClient["testLogin"] = async (input) => {
+  const testLogin: GopayMerchantClient["testLogin"] = async (input) => {
     const existing = config();
     const retry = readRetry(store);
     if (retry && retry.until > Date.now()) fail(502, "payment_failed", retry.message);
     const password = input.password?.trim() ? input.password.trim() : existing.password;
-    if (!password) fail(400, "validation_failed", "Password GoBiz wajib diisi.");
+    if (!password) fail(400, "validation_failed", "Password GoPay Merchant wajib diisi.");
     try {
       const result = await loginWith(input.email, password);
       if (existing.email === input.email && existing.password === password) {
@@ -201,13 +205,14 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
         clearRetry(store);
       }
       return {
-        ok: true,
         merchantId: result.merchantId,
         merchantName: result.merchantName,
       };
     } catch (error) {
       const message =
-        error instanceof QrisGobizError ? error.message : "Login GoBiz gagal. Coba lagi.";
+        error instanceof QrisGopayMerchantError
+          ? error.message
+          : "Login GoPay Merchant gagal. Coba lagi.";
       writeRetry(store, message);
       throw error;
     }
@@ -222,11 +227,12 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
         refreshed = true;
         return await authenticate(true);
       } catch (error) {
-        const reason = error instanceof QrisGobizError ? error.message : "coba lagi";
+        const reason =
+          error instanceof QrisGopayMerchantError ? error.message : "coba lagi";
         fail(
           502,
           "payment_failed",
-          `Token GoBiz ditolak (401) dan login ulang gagal: ${reason}`,
+          `Token GoPay Merchant ditolak (401) dan login ulang gagal: ${reason}`,
         );
       }
     };
@@ -245,7 +251,7 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
       journal = await journalRequest(fetchImpl, auth, uniqueId, from, to);
     }
     if (!journal.ok)
-      fail(502, "payment_failed", "Riwayat transaksi GoBiz tidak dapat dibaca.");
+      fail(502, "payment_failed", "Riwayat transaksi GoPay Merchant tidak dapat dibaca.");
     return journalList(await readJson(journal));
   };
 
@@ -255,19 +261,29 @@ export function createGobizClient(options: GobizClientOptions): GobizClient {
   }: {
     from: Date;
     to: Date;
-  }): Promise<GobizTransaction[]> => {
+  }): Promise<SettledPayment[]> => {
     const list = await readHistory(from, to);
-    return list.map(toTransaction).filter((row): row is GobizTransaction => row !== null);
+    return list.map(toTransaction).filter((row): row is SettledPayment => row !== null);
+  };
+
+  const dynamicQris = (amount: number): string => {
+    const stored = config().qris;
+    const qris = stored ? qrisWithAmount(stored, amount) : null;
+    if (!qris)
+      fail(
+        503,
+        "payment_unavailable",
+        "QRIS GoPay Merchant belum dikonfigurasi di server ini.",
+      );
+    return qris;
   };
 
   return {
-    config,
-    configured,
     setting,
     saveConfig,
     saveAuth,
     testLogin,
     history,
-    dynamicQris: (amount: number) => buildDynamicQris(config().qris, amount),
+    dynamicQris,
   };
 }

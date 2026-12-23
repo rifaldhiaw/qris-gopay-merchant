@@ -15,7 +15,7 @@ const headerArgs = (headers: Record<string, string>): string[] =>
   Object.entries(headers).flatMap(([key, value]) => ["-H", `${key}: ${value}`]);
 
 /**
- * A curl POST for the login call: GoBiz can refuse Bun's TLS fingerprint, so a
+ * A curl POST for the login call: GoPay Merchant can refuse Bun's TLS fingerprint, so a
  * browser-shaped curl request on IPv4 is used instead. The body goes over stdin
  * so credentials never appear in the process list.
  */
@@ -119,16 +119,16 @@ export async function loginWithCredentials(input: LoginInput): Promise<LoginResu
     authHeaders(input.uniqueId),
     tokenPayload,
   );
-  if (!tokenBody) fail(502, "payment_failed", "Login GoBiz gagal. Coba lagi.");
+  if (!tokenBody) fail(502, "payment_failed", "Login GoPay Merchant gagal. Coba lagi.");
   const failure = loginError(tokenBody);
-  if (failure) fail(502, "payment_failed", `Login GoBiz gagal: ${failure}`);
+  if (failure) fail(502, "payment_failed", `Login GoPay Merchant gagal: ${failure}`);
   const token =
     typeof tokenBody.access_token === "string" ? tokenBody.access_token : null;
   if (token === null || token.length === 0)
     fail(
       502,
       "payment_failed",
-      `Login GoBiz gagal: ${String(tokenBody.message ?? tokenBody.error_description ?? "akun ditolak")}`,
+      `Login GoPay Merchant gagal: ${String(tokenBody.message ?? tokenBody.error_description ?? "akun ditolak")}`,
     );
 
   const merchantResponse = await send(fetchImpl, `${BASE_URL}/v1/merchants/search`, {
@@ -138,7 +138,7 @@ export async function loginWithCredentials(input: LoginInput): Promise<LoginResu
   });
   const merchant = firstMerchant(await readJson(merchantResponse));
   if (!merchantResponse.ok || !merchant)
-    fail(502, "payment_failed", "Merchant GoBiz tidak ditemukan.");
+    fail(502, "payment_failed", "Merchant GoPay Merchant tidak ditemukan.");
 
   return { token, merchantId: merchant.id, merchantName: merchant.name };
 }

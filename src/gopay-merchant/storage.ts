@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import type { GobizStore } from "../store";
-import type { GobizConfig } from "./types";
+import type { GopayMerchantStore } from "../store";
+import type { GopayMerchantConfig } from "./types";
 
-const ACCOUNT_KEY = "gobiz_account";
-const AUTH_KEY = "gobiz_auth";
-const RETRY_KEY = "gobiz_login_retry";
-const DEVICE_KEY = "gobiz_device";
+const ACCOUNT_KEY = "gopay_merchant_account";
+const AUTH_KEY = "gopay_merchant_auth";
+const RETRY_KEY = "gopay_merchant_login_retry";
+const DEVICE_KEY = "gopay_merchant_device";
 
 type Json = Record<string, unknown>;
 
@@ -14,7 +14,7 @@ const asRecord = (value: unknown): Json | null =>
   typeof value === "object" && value !== null ? (value as Json) : null;
 
 /** A corrupt or hand-edited value reads as absent rather than breaking the client. */
-const readRecord = (store: GobizStore, key: string): Json | null => {
+const readRecord = (store: GopayMerchantStore, key: string): Json | null => {
   const raw = store.get(key);
   if (!raw) return null;
   try {
@@ -34,13 +34,13 @@ export type StoredAccount = {
   updatedBy: string | null;
 };
 
-/** The cached GoBiz session: an access token and the merchant it belongs to. */
+/** The cached GoPay Merchant session: an access token and the merchant it belongs to. */
 export type CachedAuth = { token: string; merchantId: string };
 
-/** The login cooldown: GoBiz refuses logins until `until` with `message`. */
+/** The login cooldown: GoPay Merchant refuses logins until `until` with `message`. */
 export type Retry = { until: number; message: string };
 
-export const readAccount = (store: GobizStore): StoredAccount => {
+export const readAccount = (store: GopayMerchantStore): StoredAccount => {
   const row = readRecord(store, ACCOUNT_KEY);
   if (!row) return { updatedAt: null, updatedBy: null };
   return {
@@ -53,8 +53,8 @@ export const readAccount = (store: GobizStore): StoredAccount => {
 };
 
 export const writeAccount = (
-  store: GobizStore,
-  account: GobizConfig,
+  store: GopayMerchantStore,
+  account: GopayMerchantConfig,
   updatedBy: string | null,
 ): void => {
   store.set(
@@ -69,31 +69,31 @@ export const writeAccount = (
   );
 };
 
-export const readAuth = (store: GobizStore): CachedAuth | null => {
+export const readAuth = (store: GopayMerchantStore): CachedAuth | null => {
   const row = readRecord(store, AUTH_KEY);
   if (row && typeof row.token === "string" && typeof row.merchantId === "string")
     return { token: row.token, merchantId: row.merchantId };
   return null;
 };
 
-export const writeAuth = (store: GobizStore, auth: CachedAuth): void => {
+export const writeAuth = (store: GopayMerchantStore, auth: CachedAuth): void => {
   store.set(AUTH_KEY, JSON.stringify(auth));
 };
 
-export const clearAuth = (store: GobizStore): void => {
+export const clearAuth = (store: GopayMerchantStore): void => {
   store.delete(AUTH_KEY);
 };
 
-export const readRetry = (store: GobizStore): Retry | null => {
+export const readRetry = (store: GopayMerchantStore): Retry | null => {
   const row = readRecord(store, RETRY_KEY);
   if (row && typeof row.until === "number" && typeof row.message === "string")
     return { until: row.until, message: row.message };
   return null;
 };
 
-/** Records a failed login: GoBiz's stated window on "terlalu banyak", 30 s otherwise. */
+/** Records a failed login: GoPay Merchant's stated window on "terlalu banyak", 30 s otherwise. */
 export const writeRetry = (
-  store: GobizStore,
+  store: GopayMerchantStore,
   message: string,
   now = Date.now(),
 ): void => {
@@ -105,12 +105,12 @@ export const writeRetry = (
   store.set(RETRY_KEY, JSON.stringify({ until: now + delay, message }));
 };
 
-export const clearRetry = (store: GobizStore): void => {
+export const clearRetry = (store: GopayMerchantStore): void => {
   store.delete(RETRY_KEY);
 };
 
 /** One browser-style device id kept across restarts, like the portal's browser_id. */
-export const deviceUniqueId = (store: GobizStore): string => {
+export const deviceUniqueId = (store: GopayMerchantStore): string => {
   const row = readRecord(store, DEVICE_KEY);
   if (row && typeof row.uniqueId === "string" && row.uniqueId.length > 0)
     return row.uniqueId;

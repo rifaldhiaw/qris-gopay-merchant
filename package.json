@@ -1,8 +1,8 @@
 {
-  "name": "qris-gobiz",
+  "name": "qris-gopay-merchant",
   "version": "0.1.0",
   "type": "module",
-  "description": "QRIS GoBiz payments: dynamic QRIS codes, GoBiz merchant history and payment matching.",
+  "description": "Unofficial QRIS GoPay Merchant integration: dynamic QRIS codes, polled merchant history and payment matching.",
   "main": "./src/index.ts",
   "module": "./src/index.ts",
   "types": "./src/index.ts",

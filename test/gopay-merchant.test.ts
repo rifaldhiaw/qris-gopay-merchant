@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { QrisGobizError } from "../src/errors";
-import { createGobizClient } from "../src/gobiz/client";
-import { toTransaction } from "../src/gobiz/history";
+import { QrisGopayMerchantError } from "../src/errors";
+import { createGopayMerchantClient } from "../src/gopay-merchant/client";
+import { toTransaction } from "../src/gopay-merchant/history";
 import { createMemoryStore } from "../src/store";
 
 const STATIC_QRIS =
@@ -32,15 +32,15 @@ const fakeFetch = (
   return { fetchImpl, calls };
 };
 
-describe("GoBiz client", () => {
+describe("GoPay Merchant client", () => {
   test("the account save validates the QRIS and keeps the stored password", () => {
     const store = createMemoryStore();
-    const client = createGobizClient({ store });
+    const client = createGopayMerchantClient({ store });
     expect(client.setting().configured).toBe(false);
 
     expect(() =>
       client.saveConfig({ email: "merchant@test.local", password: "secret", qris: "x" }),
-    ).toThrow(QrisGobizError);
+    ).toThrow(QrisGopayMerchantError);
 
     const saved = client.saveConfig({
       email: "merchant@test.local",
@@ -58,9 +58,20 @@ describe("GoBiz client", () => {
     expect(client.dynamicQris(100_123)).toStartWith("000201010212");
   });
 
+  test("dynamicQris fails with payment_unavailable when no QRIS is saved", () => {
+    const client = createGopayMerchantClient({ store: createMemoryStore() });
+    let error: unknown;
+    try {
+      client.dynamicQris(100_123);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({ status: 503, code: "payment_unavailable" });
+  });
+
   test("a QRIS-only save keeps the cached session and a credential change drops it", () => {
     const store = createMemoryStore();
-    const client = createGobizClient({ store });
+    const client = createGopayMerchantClient({ store });
     client.saveConfig({
       email: "merchant@test.local",
       password: "secret",
@@ -73,42 +84,47 @@ describe("GoBiz client", () => {
       password: "",
       qris: STATIC_QRIS,
     });
-    expect(kept.authToken).toBe(SESSION_TOKEN);
+    expect(kept.hasAuth).toBe(true);
     expect(kept.merchantId).toBe("M-1");
+    expect(kept).not.toHaveProperty("authToken");
 
     const changed = client.saveConfig({
       email: "merchant@test.local",
       password: "new-secret",
       qris: STATIC_QRIS,
     });
-    expect(changed.authToken).toBeNull();
+    expect(changed.hasAuth).toBe(false);
     expect(changed.merchantId).toBeNull();
   });
 
   test("a manual session lifts the login cooldown and a header-only token is refused", () => {
     const store = createMemoryStore();
-    const client = createGobizClient({ store });
+    const client = createGopayMerchantClient({ store });
     store.set(
-      "gobiz_login_retry",
-      JSON.stringify({ until: Date.now() + 60_000, message: "Login GoBiz gagal: jeda." }),
+      "gopay_merchant_login_retry",
+      JSON.stringify({
+        until: Date.now() + 60_000,
+        message: "Login GoPay Merchant gagal: jeda.",
+      }),
     );
     expect(client.setting().retryAt).not.toBeNull();
 
     expect(() =>
       client.saveAuth({ token: "eyJhbGciOiJkaXIifQ", merchantId: "M-1" }),
-    ).toThrow(QrisGobizError);
+    ).toThrow(QrisGopayMerchantError);
 
     const saved = client.saveAuth({ token: SESSION_TOKEN, merchantId: "M-1" });
     expect(saved).toMatchObject({
-      authToken: SESSION_TOKEN,
+      hasAuth: true,
       merchantId: "M-1",
       retryAt: null,
     });
+    expect(saved).not.toHaveProperty("authToken");
   });
 
   test("the login check needs a password and honours the cooldown", async () => {
     const store = createMemoryStore();
-    const client = createGobizClient({ store });
+    const client = createGopayMerchantClient({ store });
     await expect(
       client.testLogin({ email: "merchant@test.local" }),
     ).rejects.toMatchObject({
@@ -117,15 +133,18 @@ describe("GoBiz client", () => {
     });
 
     store.set(
-      "gobiz_login_retry",
-      JSON.stringify({ until: Date.now() + 60_000, message: "Login GoBiz gagal: jeda." }),
+      "gopay_merchant_login_retry",
+      JSON.stringify({
+        until: Date.now() + 60_000,
+        message: "Login GoPay Merchant gagal: jeda.",
+      }),
     );
     await expect(
       client.testLogin({ email: "merchant@test.local", password: "secret" }),
     ).rejects.toMatchObject({
       status: 502,
       code: "payment_failed",
-      message: "Login GoBiz gagal: jeda.",
+      message: "Login GoPay Merchant gagal: jeda.",
     });
   });
 
@@ -142,7 +161,7 @@ describe("GoBiz client", () => {
 
     const analytics = fakeFetch(() => json({ transactions: [row] }));
     const store = createMemoryStore();
-    const client = createGobizClient({ store, fetch: analytics.fetchImpl });
+    const client = createGopayMerchantClient({ store, fetch: analytics.fetchImpl });
     client.saveAuth({ token: SESSION_TOKEN, merchantId: "M-1" });
     expect(await client.history({ from, to })).toEqual([
       {
@@ -172,7 +191,7 @@ describe("GoBiz client", () => {
         ],
       });
     });
-    const fallback = createGobizClient({ store, fetch: journal.fetchImpl });
+    const fallback = createGopayMerchantClient({ store, fetch: journal.fetchImpl });
     expect(await fallback.history({ from, to })).toEqual([
       {
         transactionId: "tx-2",
@@ -188,14 +207,14 @@ describe("GoBiz client", () => {
       url.includes("merchant-analytics") ? json({ transactions: [] }) : json({}, 500),
     );
     const store = createMemoryStore();
-    const client = createGobizClient({ store, fetch: fetchImpl });
+    const client = createGopayMerchantClient({ store, fetch: fetchImpl });
     client.saveAuth({ token: SESSION_TOKEN, merchantId: "M-1" });
     await expect(
       client.history({ from: new Date(0), to: new Date() }),
     ).rejects.toMatchObject({
       status: 502,
       code: "payment_failed",
-      message: "Riwayat transaksi GoBiz tidak dapat dibaca.",
+      message: "Riwayat transaksi GoPay Merchant tidak dapat dibaca.",
     });
   });
 

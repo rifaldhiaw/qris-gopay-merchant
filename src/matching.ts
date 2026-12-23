@@ -6,7 +6,7 @@ export const UNIQUE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const LATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** How early a payment may arrive before the attempt it settles was created. */
 export const MATCH_SKEW_MS = 2 * 60 * 1000;
-/** Minimum gap between GoBiz history requests while polling. */
+/** Minimum gap between GoPay Merchant history requests while polling. */
 export const POLL_THROTTLE_MS = 5 * 1000;
 /** The highest suffix added to the base price for a unique amount. */
 export const UNIQUE_CODE_MAX = 999;
@@ -21,7 +21,7 @@ export type PaymentAttempt = {
   status: "open" | "void" | "paid";
 };
 
-/** One settled QRIS payment read from GoBiz history. */
+/** One settled QRIS payment read from GoPay Merchant history. */
 export type SettledPayment = {
   transactionId: string;
   amount: number;
@@ -92,7 +92,7 @@ const fitsLate = (attempt: PaymentAttempt, payment: SettledPayment): boolean =>
   payment.at.getTime() <= attempt.createdAt.getTime() + LATE_WINDOW_MS;
 
 /** The open attempt a settled payment covers: exact amount, paid at or after the code. */
-export function matchOpenAttempt(
+function matchOpenAttempt(
   attempts: readonly PaymentAttempt[],
   payment: SettledPayment,
   now: Date,
@@ -103,7 +103,7 @@ export function matchOpenAttempt(
 }
 
 /** The expired attempt a late payment covers, inside the same 24-hour window. */
-export function matchLateAttempt(
+function matchLateAttempt(
   attempts: readonly PaymentAttempt[],
   payment: SettledPayment,
   now: Date,
@@ -127,20 +127,22 @@ export function matchAttempt(
 
 /**
  * Pairs settled payments with the attempts they cover. A transaction id the
- * host already applied is skipped, and each attempt matches at most once.
+ * host already applied is skipped (pass any iterable), and each attempt
+ * matches at most once.
  */
 export function matchPayments(
   attempts: readonly PaymentAttempt[],
   payments: readonly SettledPayment[],
   now: Date,
-  appliedTransactionIds: ReadonlySet<string> = new Set(),
+  appliedTransactionIds: Iterable<string> = [],
 ): PaymentMatch[] {
+  const applied = new Set(appliedTransactionIds);
   const open = openAttempts(attempts, now);
   const late = lateAttempts(attempts, now);
   const claimed = new Set<string>();
   const matches: PaymentMatch[] = [];
   for (const payment of payments) {
-    if (appliedTransactionIds.has(payment.transactionId)) continue;
+    if (applied.has(payment.transactionId)) continue;
     const active = open.find(
       (attempt) => !claimed.has(attempt.id) && fitsOpen(attempt, payment),
     );

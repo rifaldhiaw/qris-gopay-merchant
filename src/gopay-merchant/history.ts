@@ -1,8 +1,8 @@
+import type { SettledPayment } from "../matching";
 import { ANALYTICS_URL, BASE_URL } from "./endpoints";
 import { authHeaders } from "./headers";
 import { send } from "./http";
 import type { CachedAuth } from "./storage";
-import type { GobizTransaction } from "./types";
 
 type Json = Record<string, unknown>;
 
@@ -51,8 +51,8 @@ export const journalList = (body: unknown): unknown[] => {
   return result;
 };
 
-/** GoBiz reports amounts in sen: gross_amount 100100 is Rp1.001. */
-export const toTransaction = (raw: unknown): GobizTransaction | null => {
+/** GoPay Merchant reports amounts in sen: gross_amount 100100 is Rp1.001. */
+export const toTransaction = (raw: unknown): SettledPayment | null => {
   const tx = asRecord(unwrapHit(raw));
   if (!tx) return null;
   const id = tx.transaction_id ?? tx.id ?? tx.order_id;
